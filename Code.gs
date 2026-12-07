@@ -8,6 +8,8 @@
  *
  * 「投票」分页会自动创建，不用手动建：
  *   A 列：名字      B 列：分配（每道菜投了多少）      C 列：更新时间
+ *   D 列：钥匙（投票那部手机自动生成的，只有带着同一把钥匙才能改这个名字的票）
+ *   有人换了手机想改票：把他那一整行删掉，他就能重新投。
  *
  * 页面只会拿到「每道菜一共募集了多少」和「名字列表」，
  * 拿不到「谁投了哪道菜」，所以对大家是匿名的。
@@ -22,7 +24,7 @@ function doGet(e) {
   var p = (e && e.parameter) || {};
   try {
     if (p.action === 'save') {
-      saveVote_(p.name, p.alloc);
+      saveVote_(p.name, p.alloc, p.key);
     }
     var data = snapshot_();
     data.ok = true;
@@ -57,10 +59,12 @@ function snapshot_() {
 }
 
 /** 保存一个人的投票：同名就覆盖，没有就新增 */
-function saveVote_(rawName, rawAlloc) {
+function saveVote_(rawName, rawAlloc, rawKey) {
   var name = String(rawName || '').trim();
   if (!name) throw new Error('名字不能为空');
   if (name.length > 30) throw new Error('名字太长了');
+  var key = String(rawKey || '');
+  if (!/^[0-9a-f]{32}$/.test(key)) throw new Error('页面版本太旧了，请刷新页面再提交');
 
   var alloc;
   try { alloc = JSON.parse(rawAlloc || '{}'); } catch (e) { throw new Error('投票数据格式不对'); }
@@ -87,14 +91,23 @@ function saveVote_(rawName, rawAlloc) {
     var last = sheet.getLastRow();
     var row = -1;
     if (last >= 2) {
-      var existing = sheet.getRange(2, 1, last - 1, 1).getValues();
+      var existing = sheet.getRange(2, 1, last - 1, 4).getValues();
       for (var i = 0; i < existing.length; i++) {
-        if (String(existing[i][0]).trim() === name) { row = i + 2; break; }
+        if (String(existing[i][0]).trim() === name) {
+          var saved = String(existing[i][3] || '');
+          // 钥匙空着 = 加钥匙功能之前投的票，第一次改票时配上钥匙
+          if (saved && saved !== key) {
+            throw new Error('这个名字只能用当初投票的那部手机改。是你本人换了手机的话，请找主办人重置');
+          }
+          row = i + 2;
+          break;
+        }
       }
     }
-    var values = [[safeText_(name), JSON.stringify(clean), new Date()]];
+    // 开头加 ' 让表格把钥匙当文字存（全是数字时会被当成数字）
+    var values = [[safeText_(name), JSON.stringify(clean), new Date(), "'" + key]];
     if (row === -1) row = Math.max(last, 1) + 1;
-    sheet.getRange(row, 1, 1, 3).setValues(values);
+    sheet.getRange(row, 1, 1, 4).setValues(values);
   } finally {
     lock.releaseLock();
   }
@@ -155,8 +168,10 @@ function voteSheet_() {
   var sheet = ss.getSheetByName(VOTE_SHEET);
   if (!sheet) {
     sheet = ss.insertSheet(VOTE_SHEET);
-    sheet.getRange(1, 1, 1, 3).setValues([['名字', '分配', '更新时间']]);
+    sheet.getRange(1, 1, 1, 4).setValues([['名字', '分配', '更新时间', '钥匙']]);
     sheet.setFrozenRows(1);
+  } else if (!sheet.getRange(1, 4, 1, 1).getValues()[0][0]) {
+    sheet.getRange(1, 4, 1, 1).setValues([['钥匙']]);
   }
   return sheet;
 }

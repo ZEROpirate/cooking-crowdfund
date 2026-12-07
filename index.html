@@ -285,7 +285,7 @@ select:focus, input[type="text"]:focus { border-color: var(--focus); outline: no
     </div>
     <p class="err" id="nameErr" aria-live="polite"></p>
     <p class="hint" id="whoHint"></p>
-    <p class="hint">你的投票只记在这部手机上，别人选你的名字也看不到你投了什么。</p>
+    <p class="hint">你的投票只记在这部手机上：别人选你的名字，既看不到也改不了你的票。所以换了手机就改不了了，要改请找主办人重置。</p>
   </section>
 
   <section>
@@ -349,7 +349,24 @@ function nameProblem() {
     if (!state.name) return "empty";
     if (state.names.indexOf(state.name) !== -1) return "taken";
   }
+  // 这个名字投过票，但不是用这部手机投的 → 改不了
+  if (state.mode === "old" && !state.saved && state.names.indexOf(state.name) !== -1) return "locked";
   return "";
+}
+
+// 这部手机的钥匙：第一次用时随机生成，之后一直用同一把
+var deviceKeyCache = null;
+function deviceKey() {
+  if (deviceKeyCache) return deviceKeyCache;
+  var k = lsGet("key");
+  if (!/^[0-9a-f]{32}$/.test(k || "")) {
+    var bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    k = Array.prototype.map.call(bytes, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+    lsSet("key", k);
+  }
+  deviceKeyCache = k;
+  return k;
 }
 
 // 菜谱有变化时，去掉已经不存在的菜
@@ -413,7 +430,7 @@ function submit() {
   var name = state.name;
   state.busy = true;
   render();
-  api({ action: "save", name: name, alloc: JSON.stringify(alloc) })
+  api({ action: "save", name: name, alloc: JSON.stringify(alloc), key: deviceKey() })
     .then(function (d) {
       lsSet("alloc." + name, JSON.stringify(alloc));
       lsSet("name", name);
@@ -443,13 +460,13 @@ function renderWho() {
   $("newWrap").hidden = state.mode !== NEW;
 
   var p = nameProblem();
-  $("nameErr").textContent = p === "taken" ? "这个名字已经有了。是你的话请在上面直接选；不是的话换个名字。" : "";
+  $("nameErr").textContent =
+    p === "taken" ? "这个名字已经有了。是你的话请在上面直接选；不是的话换个名字。" :
+    p === "locked" ? "这个名字已经投过票了，只能用当初投票的那部手机改。是你本人换了手机的话，请找主办人重置。" : "";
 
   var hint = "";
   if (state.mode === "old") {
-    hint = state.saved
-      ? "已读出你上次提交的投票，随时可以改，改完记得再点提交。"
-      : "这部手机上没有你的投票记录。如果你之前在别的手机上投过，在这里投完提交，会覆盖掉旧的。";
+    hint = state.saved ? "已读出你上次提交的投票，随时可以改，改完记得再点提交。" : "";
   } else if (state.mode === NEW) {
     hint = "提交后名字会出现在下拉菜单里，下次直接选就行。";
   }
@@ -547,6 +564,7 @@ function renderFoot() {
   var p = nameProblem();
   var label, enabled = false;
   if (p === "pick") label = "先选名字";
+  else if (p === "locked") label = "这部手机改不了这个名字的票";
   else if (p) label = "先填名字";
   else if (state.busy) label = "提交中…";
   else if (left > 0) label = "还有 " + yen(left) + " 円没投";
