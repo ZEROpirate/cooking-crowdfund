@@ -4,6 +4,7 @@
  * 表格需要一个叫「菜谱」的分页：
  *   A 列：菜名      B 列：最低启动资金
  *   （第 1 行是标题，从第 2 行开始写菜）
+ *   E1：每人预算（D1 写「每人预算」作说明）。空着或填错时按 1500 円算
  *
  * 「投票」分页会自动创建，不用手动建：
  *   A 列：名字      B 列：分配（每道菜投了多少）      C 列：更新时间
@@ -12,8 +13,8 @@
  * 拿不到「谁投了哪道菜」，所以对大家是匿名的。
  */
 
-var BUDGET = 1500;        // 每人预算
-var STEP = 100;           // 每档金额
+var DEFAULT_BUDGET = 1500; // 表格 E1 没填时的每人预算
+var STEP = 100;            // 每档金额
 var DISH_SHEET = '菜谱';
 var VOTE_SHEET = '投票';
 
@@ -46,7 +47,7 @@ function snapshot_() {
   });
 
   return {
-    budget: BUDGET,
+    budget: budget_(),
     step: STEP,
     dishes: dishes.map(function (d) {
       return { name: d.name, min: d.min, raised: raised[d.name] };
@@ -76,7 +77,8 @@ function saveVote_(rawName, rawAlloc) {
     if (!isFinite(amount) || amount < 0 || amount % STEP !== 0) throw new Error('金额必须是 ' + STEP + ' 円的倍数');
     if (amount > 0) { clean[dish] = amount; total += amount; }
   });
-  if (total !== BUDGET) throw new Error('必须正好投完 ' + BUDGET + ' 円（现在是 ' + total + ' 円）');
+  var budget = budget_();
+  if (total !== budget) throw new Error('必须正好投完 ' + budget + ' 円（现在是 ' + total + ' 円）');
 
   var lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -98,13 +100,26 @@ function saveVote_(rawName, rawAlloc) {
   }
 }
 
-function readDishes_() {
+function dishSheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(DISH_SHEET);
   if (!sheet) {
     // 没有叫「菜谱」的分页时，用第一个不是「投票」的分页
     sheet = ss.getSheets().filter(function (s) { return s.getName() !== VOTE_SHEET; })[0];
   }
+  return sheet || null;
+}
+
+/** 每人预算：读「菜谱」分页的 E1，必须是 100 的倍数 */
+function budget_() {
+  var sheet = dishSheet_();
+  if (!sheet) return DEFAULT_BUDGET;
+  var n = toNumber_(sheet.getRange(1, 5, 1, 1).getValues()[0][0]);
+  return n > 0 && n % STEP === 0 ? n : DEFAULT_BUDGET;
+}
+
+function readDishes_() {
+  var sheet = dishSheet_();
   if (!sheet || sheet.getLastRow() < 2) return [];
 
   var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
