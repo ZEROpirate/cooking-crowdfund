@@ -517,19 +517,22 @@ function buildDish(name) {
 function updateDish(el, d, locked, left) {
   var r = shownRaised(d);
   var min = d.min;
-  var ok = min <= 0 || r >= min;
-  var big = min > 0 && r > min;
-  var pct = min > 0 ? Math.min(1, r / min) : 1;
+  var tbd = !(min > 0);           // 表格里还没填最低启动资金
+  var ok = !tbd && r >= min;
+  var big = !tbd && r > min;
+  var pct = tbd ? 0 : Math.min(1, r / min);
   var mine = state.alloc[d.name] || 0;
 
   el.classList.toggle("ok", ok);
   el.classList.toggle("big", big);
+  el.classList.toggle("tbd", tbd);
   el.classList.toggle("mine-on", mine > 0);
-  el.querySelector(".badge").textContent = big ? "大盛り！" : ok ? "众筹成功" : "还差 " + yen(min - r) + " 円";
+  el.querySelector(".badge").textContent =
+    tbd ? "预算待定" : big ? "大盛り！" : ok ? "众筹成功" : "还差 " + yen(min - r) + " 円";
   el.querySelector(".track i").style.width = (pct * 100) + "%";
   el.querySelector(".track").setAttribute("aria-valuenow", String(Math.round(pct * 100)));
   el.querySelector(".nums").innerHTML =
-    "已募集 <b>" + yen(r) + "</b> 円 / 最低 " + yen(min) + " 円" +
+    "已募集 <b>" + yen(r) + "</b> 円 / 最低 " + (tbd ? "待定" : yen(min) + " 円") +
     (big ? ' <span class="over">（超出 ' + yen(r - min) + " 円）</span>" : "");
   el.querySelector("output").textContent = yen(mine) + " 円";
   el.querySelector(".minus").disabled = locked || mine <= 0;
