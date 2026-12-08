@@ -188,6 +188,87 @@ select:focus, input[type="text"]:focus { border-color: var(--focus); outline: no
 .stepper output { min-width: 78px; text-align: center; font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; }
 .empty { color: var(--muted); text-align: center; padding: 32px 0; margin: 0; }
 
+/* ---------- 菜品图片 ---------- */
+.pic { position: relative; margin-bottom: 12px; }
+.dish.has-pic .pic { margin: -14px -16px 12px; }
+.photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 0;
+  background: var(--track);
+  border-radius: 15px 15px 0 0;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.swap {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: none;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .62);
+  color: #FFFFFF;
+  font-size: 13px;
+}
+.pic.owned .swap { display: block; }
+.pic.busy .swap { display: none; }
+.pic-note {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+  padding: 16px;
+  text-align: center;
+  border-radius: 15px 15px 0 0;
+  font-size: 14px;
+}
+.pic.busy .pic-busy { display: grid; background: rgba(0, 0, 0, .5); color: #FFFFFF; font-weight: 600; }
+.pic.broken:not(.busy) .pic-fail { display: grid; background: var(--track); color: var(--muted); }
+.upload {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1.5px dashed var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+}
+.upload:hover:not(:disabled) { border-color: var(--tomato); color: var(--tomato); }
+.upload:disabled { cursor: default; }
+
+#lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, .88);
+  cursor: zoom-out;
+}
+#lightbox[hidden] { display: none; }
+#lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.lb-close {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  right: 12px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .15);
+  color: #FFFFFF;
+  font-size: 26px;
+  line-height: 1;
+}
+
 /* ---------- 底部 ---------- */
 .foot {
   position: fixed;
@@ -305,6 +386,11 @@ select:focus, input[type="text"]:focus { border-color: var(--focus); outline: no
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
+<input id="picker" type="file" accept="image/*" hidden>
+<div id="lightbox" hidden role="dialog" aria-modal="true" aria-label="菜品图片">
+  <img alt="">
+  <button class="lb-close" type="button" aria-label="关闭">×</button>
+</div>
 
 <script>
 // ← 部署表格脚本后，把网址贴在引号里。留空 = 演示模式
@@ -326,13 +412,16 @@ var state = {
   busy: false,
   loaded: false,
   error: "",
-  updatedAt: null
+  updatedAt: null,
+  uploading: {},     // {菜名: true} 正在上传图片
+  refreshNo: 0       // 每读一次数据 +1，用来重试没加载出来的图
 };
 
 function $(id) { return document.getElementById(id); }
 function yen(n) { return Number(n || 0).toLocaleString("ja-JP"); }
 function lsGet(k) { try { return localStorage.getItem(LS + k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(LS + k, v); } catch (e) {} }
+function lsDel(k) { try { localStorage.removeItem(LS + k); } catch (e) {} }
 function parse(s) { try { var o = JSON.parse(s); return o && typeof o === "object" ? o : null; } catch (e) { return null; } }
 
 function spent() { return Object.keys(state.alloc).reduce(function (s, k) { return s + state.alloc[k]; }, 0); }
@@ -396,8 +485,26 @@ function shownRaised(d) {
 function api(params) {
   if (!SHEET_URL) return demoApi(params);
   var qs = Object.keys(params).map(function (k) { return k + "=" + encodeURIComponent(params[k]); }).join("&");
-  return fetch(SHEET_URL + "?" + qs + "&t=" + Date.now())
-    .then(function (r) { if (!r.ok) throw new Error("网络错误 " + r.status); return r.json(); })
+  return handle(fetch(SHEET_URL + "?" + qs + "&t=" + Date.now()));
+}
+
+// 上传图片用 POST（图片太大，放不进网址）
+function apiPost(body) {
+  if (!SHEET_URL) return demoApi(body);
+  return handle(fetch(SHEET_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(body)
+  }));
+}
+
+function handle(req) {
+  return req
+    .catch(function () { throw new Error("连不上服务器，检查一下网络再试"); })
+    .then(function (r) {
+      if (!r.ok) throw new Error("网络错误 " + r.status);
+      return r.json().catch(function () { throw new Error("服务器暂时出了点问题，请联系主办人"); });
+    })
     .then(function (d) { if (!d.ok) throw new Error(d.error || "出错了"); return d; });
 }
 
@@ -409,6 +516,7 @@ function apply(d) {
   state.names = d.names || [];
   state.updatedAt = new Date();
   state.error = "";
+  state.refreshNo++;
   prune();
 }
 
@@ -515,7 +623,9 @@ function renderList() {
 function buildDish(name) {
   var el = document.createElement("article");
   el.className = "dish";
+  el.dataset.dish = name;
   el.innerHTML =
+    '<div class="pic"></div>' +
     '<div class="dish-top"><h3></h3><span class="badge"></span></div>' +
     '<div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div>' +
     '<p class="nums"></p>' +
@@ -555,6 +665,131 @@ function updateDish(el, d, locked, left) {
   el.querySelector("output").textContent = yen(mine) + " 円";
   el.querySelector(".minus").disabled = locked || mine <= 0;
   el.querySelector(".plus").disabled = locked || left < STEP;
+  renderPic(el, d);
+}
+
+/* ---------- 菜品图片 ---------- */
+function renderPic(el, d) {
+  var pic = el.querySelector(".pic");
+  var url = d.image || "";
+  var uploading = !!state.uploading[d.name];
+
+  if (pic.dataset.url !== url) {
+    pic.dataset.url = url;
+    pic.classList.remove("broken");
+    if (url) {
+      pic.innerHTML =
+        '<button class="photo" type="button"><img alt="" decoding="async"></button>' +
+        '<button class="swap" type="button">换图</button>' +
+        '<span class="pic-note pic-busy">上传中…</span>' +
+        '<span class="pic-note pic-fail">图片还在处理，稍后会自动显示</span>';
+      pic.querySelector(".photo").setAttribute("aria-label", "放大看" + d.name + "的图片");
+      pic.querySelector(".swap").setAttribute("aria-label", "给" + d.name + "换一张图");
+      pic.querySelector("img").alt = d.name + "的图片";
+      loadImg(pic, url);
+    } else {
+      pic.innerHTML = '<button class="upload" type="button"></button>';
+    }
+    pic.dataset.tried = String(state.refreshNo);
+  } else if (url && pic.classList.contains("broken") && pic.dataset.tried !== String(state.refreshNo)) {
+    // 刚传的图，云端硬盘可能还没生成好，每次刷新时再试一次
+    pic.dataset.tried = String(state.refreshNo);
+    loadImg(pic, url + (url.indexOf("?") === -1 ? "?" : "&") + "r=" + state.refreshNo);
+  }
+
+  el.classList.toggle("has-pic", !!url);
+  pic.classList.toggle("busy", uploading);
+  pic.classList.toggle("owned", !!url && lsGet("img." + d.name) === "1");
+  var up = pic.querySelector(".upload");
+  if (up) {
+    up.textContent = uploading ? "上传中…" : "＋ 上传菜品图片";
+    up.disabled = uploading;
+  }
+}
+
+function driveId(url) {
+  if (!/google/.test(url)) return "";
+  var m = /[?&]id=([\w-]{10,})/.exec(url) || /\/d\/([\w-]{10,})/.exec(url);
+  return m ? m[1] : "";
+}
+
+function loadImg(pic, url) {
+  var img = pic.querySelector("img");
+  var id = driveId(url);
+  var fallback = id ? "https://lh3.googleusercontent.com/d/" + id + "=w1200" : "";
+  img.onload = function () { pic.classList.remove("broken"); };
+  img.onerror = function () {
+    if (fallback && img.src !== fallback) { img.src = fallback; return; }
+    pic.classList.add("broken");
+  };
+  img.src = url;
+}
+
+// 手机拍的照片很大：缩到长边 1200 像素、转成 JPEG 再传
+function compress(file) {
+  return new Promise(function (resolve, reject) {
+    if (file.size > 40 * 1024 * 1024) return reject(new Error("图片太大了，换一张试试"));
+    var src = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      var max = 1200;
+      var scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      var c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      var ctx = c.getContext("2d");
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(src);
+      resolve(c.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = function () {
+      URL.revokeObjectURL(src);
+      reject(new Error("这张图片打不开，换一张试试"));
+    };
+    img.src = src;
+  });
+}
+
+var pickTarget = null;
+function pickFor(dish) {
+  if (state.uploading[dish]) return;
+  pickTarget = dish;
+  $("picker").value = "";
+  $("picker").click();
+}
+
+function uploadFor(dish, file) {
+  state.uploading[dish] = true;
+  render();
+  compress(file)
+    .then(function (data) { return apiPost({ action: "upload", dish: dish, key: deviceKey(), data: data }); })
+    .then(function (d) {
+      lsSet("img." + dish, "1");
+      apply(d);
+      toast("图片上传成功！");
+    })
+    .catch(function (e) {
+      var msg = e.message || String(e);
+      if (/别人传的|主办人放的/.test(msg)) lsDel("img." + dish);
+      toast("上传失败：" + msg, true);
+    })
+    .then(function () { delete state.uploading[dish]; render(); });
+}
+
+function openLightbox(img) {
+  var lb = $("lightbox");
+  var big = lb.querySelector("img");
+  big.src = img.currentSrc || img.src;
+  big.alt = img.alt;
+  lb.hidden = false;
+  document.body.style.overflow = "hidden";
+  lb.querySelector(".lb-close").focus();
+}
+function closeLightbox() {
+  $("lightbox").hidden = true;
+  document.body.style.overflow = "";
 }
 
 function renderFoot() {
@@ -649,6 +884,21 @@ $("newName").addEventListener("input", function (e) {
   render();
 });
 $("submit").addEventListener("click", submit);
+$("list").addEventListener("click", function (e) {
+  var card = e.target.closest(".dish");
+  if (!card) return;
+  if (e.target.closest(".upload, .swap")) pickFor(card.dataset.dish);
+  else if (e.target.closest(".photo")) openLightbox(card.querySelector(".photo img"));
+});
+$("picker").addEventListener("change", function () {
+  var file = $("picker").files[0];
+  if (file && pickTarget) uploadFor(pickTarget, file);
+  pickTarget = null;
+});
+$("lightbox").addEventListener("click", closeLightbox);
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape" && !$("lightbox").hidden) closeLightbox();
+});
 $("refresh").addEventListener("click", function () { refresh(true); });
 document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(false); });
 setInterval(function () { if (!document.hidden) refresh(false); }, REFRESH_MS);
@@ -668,11 +918,32 @@ var DEMO = {
     "阿杰": { "可乐鸡翅": 1500 },
     "Mika": { "番茄炒蛋": 900, "可乐鸡翅": 600 },
     "老王": { "寿喜烧": 1000, "芒果布丁": 500 }
-  }
+  },
+  images: { "番茄炒蛋": demoPicture() },   // 主办人放的图（没有钥匙）
+  imageKeys: {}
 };
+function demoPicture() {
+  var svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">' +
+    '<rect width="400" height="300" fill="#E9D8C0"/>' +
+    '<ellipse cx="200" cy="160" rx="150" ry="110" fill="#FFFFFF"/>' +
+    '<ellipse cx="200" cy="160" rx="118" ry="84" fill="#F4F0EA"/>' +
+    '<path d="M120 150 q30 -50 70 -20 q40 -35 80 5 q35 30 -5 60 q-40 35 -80 10 q-45 25 -70 -15 q-15 -20 5 -40z" fill="#F6C942"/>' +
+    '<path d="M150 140 l30 -18 l12 30z M215 128 l34 6 l-18 28z M200 175 l36 -8 l-6 32z M150 178 l30 4 l-20 24z" fill="#D9452E"/>' +
+    '<circle cx="245" cy="185" r="4" fill="#3F8F4C"/><circle cx="170" cy="120" r="3" fill="#3F8F4C"/>' +
+    '</svg>';
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
 function demoApi(params) {
   return new Promise(function (resolve, reject) {
     setTimeout(function () {
+      if (params.action === "upload") {
+        if (DEMO.images[params.dish] && DEMO.imageKeys[params.dish] !== params.key) {
+          return reject(new Error(DEMO.imageKeys[params.dish] ? "这道菜的图是别人传的，只有上传的那部手机能换。想重新传的话请找主办人重置" : "这道菜的图是主办人放的，不能换"));
+        }
+        DEMO.images[params.dish] = params.data;
+        DEMO.imageKeys[params.dish] = params.key;
+      }
       if (params.action === "save") {
         var alloc = parse(params.alloc) || {};
         var total = Object.keys(alloc).reduce(function (s, k) { return s + alloc[k]; }, 0);
@@ -687,7 +958,9 @@ function demoApi(params) {
       });
       resolve({
         ok: true, budget: BUDGET, step: 100,
-        dishes: DEMO.dishes.map(function (d) { return { name: d.name, min: d.min, raised: raised[d.name] || 0 }; }),
+        dishes: DEMO.dishes.map(function (d) {
+          return { name: d.name, min: d.min, raised: raised[d.name] || 0, image: DEMO.images[d.name] || "" };
+        }),
         names: Object.keys(DEMO.votes)
       });
     }, 300);
