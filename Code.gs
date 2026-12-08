@@ -44,6 +44,16 @@ function doGet(e) {
   }
 }
 
+/**
+ * 第一次用图片功能前，在编辑器里手动运行一次这个函数：
+ * 会弹出授权（允许脚本用你的云端硬盘），顺便建好「胡闹厨房图片」文件夹
+ */
+function setup() {
+  var folder = imageFolder_();
+  imageSheet_();
+  Logger.log('准备好了，图片会存在：' + folder.getUrl());
+}
+
 /** 上传图片走 POST（图片太大，放不进网址） */
 function doPost(e) {
   try {
