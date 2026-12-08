@@ -79,11 +79,15 @@ function snapshot_() {
   dishes.forEach(function (d) { raised[d.name] = 0; });
 
   var names = [];
+  var voters = 0;   // 至少投了 1 道菜的人数（全部撤回的人不算）
   readVotes_().forEach(function (v) {
     names.push(v.name);
+    var any = false;
     Object.keys(v.alloc).forEach(function (dish) {
       if (raised.hasOwnProperty(dish)) raised[dish] += v.alloc[dish];
+      if (v.alloc[dish] > 0) any = true;
     });
+    if (any) voters++;
   });
 
   var images = readImages_();
@@ -93,7 +97,8 @@ function snapshot_() {
     dishes: dishes.map(function (d) {
       return { name: d.name, min: d.min, raised: raised[d.name], image: images[d.name] || '' };
     }),
-    names: names
+    names: names,
+    voters: voters
   };
 }
 
@@ -120,7 +125,8 @@ function saveVote_(rawName, rawAlloc, rawKey) {
     if (amount > 0) { clean[dish] = amount; total += amount; }
   });
   var budget = budget_();
-  if (total !== budget) throw new Error('必须正好投完 ' + budget + ' 円（现在是 ' + total + ' 円）');
+  // 不用一次投完：最多投到每人预算，投 0 = 全部撤回
+  if (total > budget) throw new Error('最多只能投 ' + budget + ' 円（现在是 ' + total + ' 円）');
 
   var lock = LockService.getScriptLock();
   lock.waitLock(10000);

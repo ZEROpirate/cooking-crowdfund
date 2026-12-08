@@ -347,7 +347,8 @@ select:focus, input[type="text"]:focus { border-color: var(--focus); outline: no
       </ul>
       <h3>玩法</h3>
       <ul>
-        <li>每人有 <span class="js-budget">2,000</span> 円，以 100 円为单位，自由投给想吃的菜，必须全部投完</li>
+        <li>每人最多投 <span class="js-budget">2,000</span> 円，以 100 円为单位，自由投给想吃的菜</li>
+        <li>不用一次投完：可以先投一部分，想好了再回来加</li>
         <li>完全匿名：大家只能看到每道菜的进度，看不到是谁投的。想拉票的话，欢迎去群里自报家门！</li>
         <li>投完以后随时可以回来改</li>
         <li>达到最低启动资金 = 众筹成功，当天就会出场！</li>
@@ -427,7 +428,7 @@ function parse(s) { try { var o = JSON.parse(s); return o && typeof o === "objec
 function spent() { return Object.keys(state.alloc).reduce(function (s, k) { return s + state.alloc[k]; }, 0); }
 function remaining() { return BUDGET - spent(); }
 function canon(a) {
-  if (!a) return "";
+  if (!a) a = {};
   return JSON.stringify(Object.keys(a).filter(function (k) { return a[k] > 0; }).sort().map(function (k) { return [k, a[k]]; }));
 }
 function isDirty() { return canon(state.alloc) !== canon(state.saved); }
@@ -514,6 +515,7 @@ function apply(d) {
   if (d.step) STEP = d.step;
   state.dishes = d.dishes || [];
   state.names = d.names || [];
+  state.voters = d.voters;
   state.updatedAt = new Date();
   state.error = "";
   state.refreshNo++;
@@ -532,7 +534,8 @@ function refresh(manual) {
 }
 
 function submit() {
-  if (state.busy || nameProblem() || remaining() !== 0 || !isDirty()) return;
+  if (state.busy || nameProblem() || remaining() < 0 || !isDirty()) return;
+  if (!state.saved && spent() === 0) return;
   var alloc = {};
   Object.keys(state.alloc).forEach(function (k) { if (state.alloc[k] > 0) alloc[k] = state.alloc[k]; });
   var name = state.name;
@@ -545,7 +548,8 @@ function submit() {
       state.saved = Object.assign({}, alloc);
       state.mode = "old";
       apply(d);
-      toast("提交成功！随时可以回来改");
+      var rest = BUDGET - Object.keys(alloc).reduce(function (s, k) { return s + alloc[k]; }, 0);
+      toast(rest > 0 ? "已保存！还剩 " + yen(rest) + " 円，随时回来接着投" : "提交成功！随时可以回来改");
     })
     .catch(function (e) { toast("提交失败：" + (e.message || e), true); })
     .then(function () { state.busy = false; render(); });
@@ -591,7 +595,8 @@ function renderList() {
   } else if (state.updatedAt) {
     var t = state.updatedAt;
     var hm = String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0");
-    up.textContent = "已有 " + state.names.length + " 人投票 · " + hm + " 更新 · 每 30 秒自动刷新";
+    var voters = typeof state.voters === "number" ? state.voters : state.names.length;
+    up.textContent = "已有 " + voters + " 人投票 · " + hm + " 更新 · 每 30 秒自动刷新";
     up.className = "updated";
   } else {
     up.textContent = "";
@@ -802,9 +807,12 @@ function renderFoot() {
   else if (p === "locked") label = "这部手机改不了这个名字的票";
   else if (p) label = "先填名字";
   else if (state.busy) label = "提交中…";
-  else if (left > 0) label = "还有 " + yen(left) + " 円没投";
   else if (left < 0) label = "多投了 " + yen(-left) + " 円，减掉一些";
-  else if (isDirty()) { label = "提交"; enabled = true; }
+  else if (!state.saved && spent() === 0) label = "先给想吃的菜投票";
+  else if (isDirty()) {
+    enabled = true;
+    label = spent() === 0 ? "提交（撤回全部投票）" : left > 0 ? "提交（还剩 " + yen(left) + " 円）" : "提交";
+  }
   else label = "已提交 ✓";
   btn.textContent = label;
   btn.disabled = !enabled;
@@ -948,7 +956,7 @@ function demoApi(params) {
         var alloc = parse(params.alloc) || {};
         var total = Object.keys(alloc).reduce(function (s, k) { return s + alloc[k]; }, 0);
         if (!params.name) return reject(new Error("名字不能为空"));
-        if (total !== BUDGET) return reject(new Error("必须正好投完 " + BUDGET + " 円"));
+        if (total > BUDGET) return reject(new Error("最多只能投 " + BUDGET + " 円"));
         DEMO.votes[params.name] = alloc;
       }
       var raised = {};
