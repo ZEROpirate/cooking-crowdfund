@@ -187,6 +187,16 @@ select:focus, input[type="text"]:focus { border-color: var(--focus); outline: no
 .stepper button:disabled { opacity: .35; cursor: default; }
 .stepper output { min-width: 78px; text-align: center; font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; }
 .empty { color: var(--muted); text-align: center; padding: 32px 0; margin: 0; }
+.done-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 24px 2px 12px;
+  color: var(--leaf);
+  font-family: var(--display);
+  font-size: 18px;
+}
+.done-head::before, .done-head::after { content: ""; flex: 1; border-top: 1px dashed var(--line); }
 
 /* ---------- 菜品图片 ---------- */
 .pic { position: relative; margin-bottom: 12px; }
@@ -414,6 +424,8 @@ var state = {
   loaded: false,
   error: "",
   updatedAt: null,
+  order: null,       // 菜卡的显示顺序（众筹成功的排到最后）
+  doneCount: 0,      // 众筹成功的菜有几道
   uploading: {},     // {菜名: true} 正在上传图片
   refreshNo: 0       // 每读一次数据 +1，用来重试没加载出来的图
 };
@@ -520,6 +532,8 @@ function apply(d) {
   state.error = "";
   state.refreshNo++;
   prune();
+  // 正在加减、还没提交时不重新排序，免得卡片跑掉；菜有增减时一定要重排
+  if (!isDirty() || !sameDishes()) computeOrder();
 }
 
 function refresh(manual) {
@@ -612,17 +626,52 @@ function renderList() {
     return;
   }
 
-  var key = state.dishes.map(function (d) { return d.name + "\u0001" + d.min; }).join("\u0002");
+  if (!state.order || !sameDishes()) computeOrder();
+  var byName = {};
+  state.dishes.forEach(function (d) { byName[d.name] = d; });
+
+  var key = state.order.join("\u0001") + "|" + state.doneCount;
   if (list.dataset.key !== key) {
+    // 重新排列：已有的卡片直接挪位置（图片不用重新加载）
+    var existing = {};
+    Array.prototype.forEach.call(list.querySelectorAll(".dish"), function (el) { existing[el.dataset.dish] = el; });
     list.innerHTML = "";
-    state.dishes.forEach(function (d) { list.appendChild(buildDish(d.name)); });
+    var openCount = state.order.length - state.doneCount;
+    state.order.forEach(function (name, i) {
+      if (i === openCount) {
+        var head = document.createElement("h3");
+        head.className = "done-head";
+        head.textContent = "众筹成功 · " + state.doneCount + " 道";
+        list.appendChild(head);
+      }
+      list.appendChild(existing[name] || buildDish(name));
+    });
     list.dataset.key = key;
   }
 
   var locked = !!nameProblem() || state.busy;
   var left = remaining();
-  var cards = list.children;
-  state.dishes.forEach(function (d, i) { updateDish(cards[i], d, locked, left); });
+  Array.prototype.forEach.call(list.querySelectorAll(".dish"), function (el) {
+    updateDish(el, byName[el.dataset.dish], locked, left);
+  });
+}
+
+// 按表格里的数字判断是否众筹成功（不算自己还没提交的改动）
+function isFunded(d) { return d.min > 0 && d.raised >= d.min; }
+
+// 没成功的菜在前（保持表格顺序），众筹成功的排到最后
+function computeOrder() {
+  var open = [], done = [];
+  state.dishes.forEach(function (d) { (isFunded(d) ? done : open).push(d.name); });
+  state.order = open.concat(done);
+  state.doneCount = done.length;
+}
+
+function sameDishes() {
+  if (!state.order || state.order.length !== state.dishes.length) return false;
+  var set = {};
+  state.order.forEach(function (n) { set[n] = true; });
+  return state.dishes.every(function (d) { return set[d.name]; });
 }
 
 function buildDish(name) {
