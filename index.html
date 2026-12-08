@@ -659,11 +659,13 @@ function renderList() {
 // 按表格里的数字判断是否众筹成功（不算自己还没提交的改动）
 function isFunded(d) { return d.min > 0 && d.raised >= d.min; }
 
-// 没成功的菜在前（保持表格顺序），众筹成功的排到最后
+// 没成功的菜在前，众筹成功的排到最后；每组里已募集金额少的在前，一样多就按表格顺序
 function computeOrder() {
   var open = [], done = [];
-  state.dishes.forEach(function (d) { (isFunded(d) ? done : open).push(d.name); });
-  state.order = open.concat(done);
+  state.dishes.forEach(function (d, i) { (isFunded(d) ? done : open).push({ name: d.name, raised: d.raised, i: i }); });
+  function byRaised(a, b) { return a.raised - b.raised || a.i - b.i; }
+  function names(list) { return list.sort(byRaised).map(function (x) { return x.name; }); }
+  state.order = names(open).concat(names(done));
   state.doneCount = done.length;
 }
 
