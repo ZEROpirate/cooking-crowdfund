@@ -155,7 +155,19 @@ select:focus, input[type="text"]:focus { border-color: var(--focus); outline: no
 .track i { display: block; height: 100%; width: 0; background: var(--tomato); border-radius: inherit; transition: width .35s ease; }
 .dish.ok .track i { background: var(--leaf); }
 .dish.big .track i { background: var(--gold); }
-.nums { margin: 0; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.nums {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.people { white-space: nowrap; }
+.people:empty { display: none; }
 .nums b { color: var(--ink); font-size: 16px; }
 .over { color: var(--gold); font-weight: 600; }
 .mine {
@@ -488,10 +500,17 @@ function loadFor(name) {
 }
 
 // 进度条里也算上自己还没提交的改动
+function onServer() { return state.mode === "old" && state.names.indexOf(state.name) !== -1; }
 function shownRaised(d) {
-  var onServer = state.mode === "old" && state.names.indexOf(state.name) !== -1;
-  var before = onServer && state.saved ? (state.saved[d.name] || 0) : 0;
+  var before = onServer() && state.saved ? (state.saved[d.name] || 0) : 0;
   return Math.max(0, d.raised - before + (state.alloc[d.name] || 0));
+}
+// 人数也一样：自己投了这道菜就算 1 个
+function shownBackers(d) {
+  if (typeof d.backers !== "number") return null;   // 旧版脚本没有人数
+  var before = onServer() && state.saved && state.saved[d.name] > 0 ? 1 : 0;
+  var now = state.alloc[d.name] > 0 ? 1 : 0;
+  return Math.max(0, d.backers - before + now);
 }
 
 /* ---------- 和表格通信 ---------- */
@@ -715,9 +734,11 @@ function updateDish(el, d, locked, left) {
     tbd ? "预算待定" : big ? "大盛り！" : ok ? "众筹成功" : "还差 " + yen(min - r) + " 円";
   el.querySelector(".track i").style.width = (pct * 100) + "%";
   el.querySelector(".track").setAttribute("aria-valuenow", String(Math.round(pct * 100)));
+  var people = shownBackers(d);
   el.querySelector(".nums").innerHTML =
-    "已募集 <b>" + yen(r) + "</b> 円 / 最低 " + (tbd ? "待定" : yen(min) + " 円") +
-    (big ? ' <span class="over">（超出 ' + yen(r - min) + " 円）</span>" : "");
+    "<span>已募集 <b>" + yen(r) + "</b> 円 / 最低 " + (tbd ? "待定" : yen(min) + " 円") +
+    (big ? ' <span class="over">（超出 ' + yen(r - min) + " 円）</span>" : "") + "</span>" +
+    '<span class="people">' + (people === null ? "" : people > 0 ? people + " 人参与" : "还没人投") + "</span>";
   el.querySelector("output").textContent = yen(mine) + " 円";
   el.querySelector(".minus").disabled = locked || mine <= 0;
   el.querySelector(".plus").disabled = locked || left < STEP;
@@ -1010,15 +1031,19 @@ function demoApi(params) {
         if (total > BUDGET) return reject(new Error("最多只能投 " + BUDGET + " 円"));
         DEMO.votes[params.name] = alloc;
       }
-      var raised = {};
+      var raised = {}, backers = {};
       Object.keys(DEMO.votes).forEach(function (n) {
         var a = DEMO.votes[n];
-        Object.keys(a).forEach(function (k) { raised[k] = (raised[k] || 0) + a[k]; });
+        Object.keys(a).forEach(function (k) {
+          if (!(a[k] > 0)) return;
+          raised[k] = (raised[k] || 0) + a[k];
+          backers[k] = (backers[k] || 0) + 1;
+        });
       });
       resolve({
         ok: true, budget: BUDGET, step: 100,
         dishes: DEMO.dishes.map(function (d) {
-          return { name: d.name, min: d.min, raised: raised[d.name] || 0, image: DEMO.images[d.name] || "" };
+          return { name: d.name, min: d.min, raised: raised[d.name] || 0, backers: backers[d.name] || 0, image: DEMO.images[d.name] || "" };
         }),
         names: Object.keys(DEMO.votes)
       });

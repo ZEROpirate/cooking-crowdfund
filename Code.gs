@@ -76,7 +76,8 @@ function doPost(e) {
 function snapshot_() {
   var dishes = readDishes_();
   var raised = {};
-  dishes.forEach(function (d) { raised[d.name] = 0; });
+  var backers = {};  // 每道菜有几个人投了（100 円也算），只给人数，不给名字
+  dishes.forEach(function (d) { raised[d.name] = 0; backers[d.name] = 0; });
 
   var names = [];
   var voters = 0;   // 至少投了 1 道菜的人数（全部撤回的人不算）
@@ -84,8 +85,10 @@ function snapshot_() {
     names.push(v.name);
     var any = false;
     Object.keys(v.alloc).forEach(function (dish) {
-      if (raised.hasOwnProperty(dish)) raised[dish] += v.alloc[dish];
-      if (v.alloc[dish] > 0) any = true;
+      if (!raised.hasOwnProperty(dish) || !(v.alloc[dish] > 0)) return;  // 已删掉的菜不算
+      raised[dish] += v.alloc[dish];
+      backers[dish]++;
+      any = true;
     });
     if (any) voters++;
   });
@@ -95,7 +98,7 @@ function snapshot_() {
     budget: budget_(),
     step: STEP,
     dishes: dishes.map(function (d) {
-      return { name: d.name, min: d.min, raised: raised[d.name], image: images[d.name] || '' };
+      return { name: d.name, min: d.min, raised: raised[d.name], backers: backers[d.name], image: images[d.name] || '' };
     }),
     names: names,
     voters: voters
