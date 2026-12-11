@@ -22,6 +22,7 @@
  * 拿不到「谁投了哪道菜」，所以对大家是匿名的。
  */
 
+var VOTING_CLOSED = true;  // 投票截止：改成 false 就重新开放
 var DEFAULT_BUDGET = 1500; // 表格 E1 没填时的每人预算
 var STEP = 100;            // 每档金额
 var DISH_SHEET = '菜谱';
@@ -107,6 +108,7 @@ function snapshot_() {
 
 /** 保存一个人的投票：同名就覆盖，没有就新增 */
 function saveVote_(rawName, rawAlloc, rawKey) {
+  if (VOTING_CLOSED) throw new Error('投票已截止，不能再改了');
   var name = String(rawName || '').trim();
   if (!name) throw new Error('名字不能为空');
   if (name.length > 30) throw new Error('名字太长了');
