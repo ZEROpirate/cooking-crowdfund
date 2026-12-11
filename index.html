@@ -357,6 +357,7 @@ select:focus, input[type="text"]:focus { border-color: var(--focus); outline: no
     </div>
   </header>
 
+  <div class="demo" id="closed" hidden>投票已截止，感谢大家参与！结果以群里公布的名单为准。</div>
   <div class="demo" id="demo" hidden>演示模式：还没连上表格，下面的数据是假的，提交也不会真的保存。</div>
 
   <section class="card rules">
@@ -419,6 +420,7 @@ select:focus, input[type="text"]:focus { border-color: var(--focus); outline: no
 // ← 部署表格脚本后，把网址贴在引号里。留空 = 演示模式
 var SHEET_URL = "https://script.google.com/macros/s/AKfycbxRcYPy25h_-_wwg1AQ46YCPvUxcoj1HgHQk-vTyvWSzz7HNMa6Z_KxbGph9ptF9qPT0Q/exec";
 
+var VOTING_CLOSED = true;   // 投票截止：页面只能看，不能再投
 var NEW = "__new__";
 var LS = SHEET_URL ? "hndc." : "hndc-demo.";
 var BUDGET = 2000;   // 以表格「菜谱」E1 为准，这里只是读到之前的默认值
@@ -458,6 +460,7 @@ function canon(a) {
 function isDirty() { return canon(state.alloc) !== canon(state.saved); }
 
 function nameProblem() {
+  if (VOTING_CLOSED) return "closed";
   if (!state.mode) return "pick";
   if (state.mode === NEW) {
     if (!state.name) return "empty";
@@ -875,7 +878,8 @@ function renderFoot() {
   var btn = $("submit");
   var p = nameProblem();
   var label, enabled = false;
-  if (p === "pick") label = "先选名字";
+  if (p === "closed") label = "投票已截止";
+  else if (p === "pick") label = "先选名字";
   else if (p === "locked") label = "这部手机改不了这个名字的票";
   else if (p) label = "先填名字";
   else if (state.busy) label = "提交中…";
@@ -1053,6 +1057,7 @@ function demoApi(params) {
 
 /* ---------- 启动 ---------- */
 $("demo").hidden = !!SHEET_URL;
+$("closed").hidden = !VOTING_CLOSED;
 render();
 refresh(false).then(function () {
   var last = lsGet("name");
